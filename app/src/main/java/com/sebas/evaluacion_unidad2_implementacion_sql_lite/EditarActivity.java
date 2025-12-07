@@ -1,9 +1,6 @@
 package com.sebas.evaluacion_unidad2_implementacion_sql_lite;
 
 import android.app.DatePickerDialog;
-import android.content.Context;
-import android.database.Cursor;
-import android.database.sqlite.SQLiteDatabase;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.ArrayAdapter;
@@ -13,12 +10,21 @@ import android.widget.Spinner;
 import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
+// FIREBASE: Imports
+import com.google.android.gms.tasks.OnFailureListener;
+import com.google.android.gms.tasks.OnSuccessListener;
+import com.google.firebase.firestore.DocumentSnapshot;
+import com.google.firebase.firestore.FirebaseFirestore;
+
 import java.util.Calendar;
+import java.util.HashMap;
+import java.util.Map;
 
 public class EditarActivity extends AppCompatActivity {
 
@@ -26,7 +32,10 @@ public class EditarActivity extends AppCompatActivity {
     Spinner spinnerPrioridad;
     Button btnAplicarCambios, btnVolver;
     String[] opciones = {"Baja", "Media", "Alta"};
-    int idTarea;
+
+    // FIREBASE: El ID ahora es String
+    String idTarea;
+    FirebaseFirestore db;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -39,7 +48,9 @@ public class EditarActivity extends AppCompatActivity {
             return insets;
         });
 
-        // Guardando los objetos UI en sus variables
+        // FIREBASE: Inicializar
+        db = FirebaseFirestore.getInstance();
+
         txtTitulo = findViewById(R.id.txtTitulo);
         txtDescripcion = findViewById(R.id.txtDescripcion);
         inputFecha = findViewById(R.id.inputFecha);
@@ -47,98 +58,100 @@ public class EditarActivity extends AppCompatActivity {
         btnAplicarCambios = findViewById(R.id.btnAplicarCambios);
         btnVolver = findViewById(R.id.btnVolver);
 
-        // Configuracion de spinner
         ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, opciones);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         spinnerPrioridad.setAdapter(adapter);
 
-        // configrar calendario
         inputFecha.setOnClickListener(v -> mostrarCalendario());
 
-        // obtener id de tarea
-        idTarea = getIntent().getIntExtra("ID_TAREA", 0);
+        // FIREBASE: Obtener ID como String.
+        // Nota: Asegúrate de que quien llama a esta activity use "id_tarea" como clave
+        idTarea = getIntent().getStringExtra("id_tarea");
 
-        // cargar datos de la tarea
-        cargarDatosEnFormulario(idTarea);
+        // Validamos que venga el ID
+        if (idTarea != null && !idTarea.isEmpty()) {
+            cargarDatosEnFormulario(idTarea);
+        } else {
+            Toast.makeText(this, "Error: No se recibió el ID", Toast.LENGTH_SHORT).show();
+            finish();
+        }
 
-        // boton aplicar cambios
-
-        btnAplicarCambios.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                actualizarTarea();
-            }
-        });
-
-        btnVolver.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                finish();
-            }
-        });
-        // fin oncreate
+        btnAplicarCambios.setOnClickListener(v -> actualizarTarea());
+        btnVolver.setOnClickListener(v -> finish());
     }
 
-    private void cargarDatosEnFormulario(int id) {
-        SQLiteDatabase bd = openOrCreateDatabase("bd_tasklist", Context.MODE_PRIVATE, null);
+    // FIREBASE: Cargar datos desde la nube (SELECT * WHERE ID = ...)
+    private void cargarDatosEnFormulario(String id) {
+        db.collection("tasklist").document(id).get()
+                .addOnSuccessListener(new OnSuccessListener<DocumentSnapshot>() {
+                    @Override
+                    public void onSuccess(DocumentSnapshot documentSnapshot) {
+                        if (documentSnapshot.exists()) {
+                            // Ponemos los textos obteniéndolos del documento
+                            txtTitulo.setText(documentSnapshot.getString("titulo"));
+                            txtDescripcion.setText(documentSnapshot.getString("tarea"));
+                            inputFecha.setText(documentSnapshot.getString("fecha"));
 
-        Cursor cursor = bd.rawQuery("SELECT * FROM tasklist WHERE id = ?", new String[]{String.valueOf(id)});
-
-        if(cursor.moveToFirst()) {
-            // ponemos los textos en los campos
-            txtTitulo.setText(cursor.getString(cursor.getColumnIndexOrThrow("titulo")));
-            txtDescripcion.setText(cursor.getString(cursor.getColumnIndexOrThrow("tarea")));
-            inputFecha.setText(cursor.getString(cursor.getColumnIndexOrThrow("fecha")));
-
-            String prioridadGuardada = cursor.getString(cursor.getColumnIndexOrThrow("prioridad"));
-            spinnerPrioridad.setSelection(obtenerIndicePrioridad(prioridadGuardada));
-        }
-        cursor.close();
-        bd.close();
+                            String prioridadGuardada = documentSnapshot.getString("prioridad");
+                            spinnerPrioridad.setSelection(obtenerIndicePrioridad(prioridadGuardada));
+                        } else {
+                            Toast.makeText(EditarActivity.this, "La tarea no existe", Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                })
+                .addOnFailureListener(e ->
+                        Toast.makeText(EditarActivity.this, "Error al cargar: " + e.getMessage(), Toast.LENGTH_SHORT).show()
+                );
     }
 
     private int obtenerIndicePrioridad(String valor) {
+        if (valor == null) return 0; // Protección contra nulos
         for (int i = 0; i < opciones.length; i++) {
             if (opciones[i].equals(valor)) {
                 return i;
             }
         }
-        return 0; // Si no encuentra nada, devuelve el primero
+        return 0;
     }
 
-    private void actualizarTarea(){
+    // FIREBASE: Actualizar datos en la nube (UPDATE ...)
+    private void actualizarTarea() {
         String titulo = txtTitulo.getText().toString();
         String tarea = txtDescripcion.getText().toString();
         String fecha = inputFecha.getText().toString();
         String prioridad = spinnerPrioridad.getSelectedItem().toString();
 
         if (!titulo.isEmpty() && !fecha.isEmpty()) {
-            SQLiteDatabase bd = openOrCreateDatabase("bd_tasklist", Context.MODE_PRIVATE, null);
+            // Creamos un mapa con los datos a actualizar
+            Map<String, Object> datosActualizados = new HashMap<>();
+            datosActualizados.put("titulo", titulo);
+            datosActualizados.put("tarea", tarea);
+            datosActualizados.put("fecha", fecha);
+            datosActualizados.put("prioridad", prioridad);
 
-            // SENTENCIA UPDATE (Punto 5 e instrucciones finales de la prueba)
-            String sql = "UPDATE tasklist SET titulo=?, tarea=?, fecha=?, prioridad=? WHERE id=?";
+            // Usamos .update() para modificar el documento existente
+            db.collection("tasklist").document(idTarea)
+                    .update(datosActualizados)
+                    .addOnSuccessListener(new OnSuccessListener<Void>() {
+                        @Override
+                        public void onSuccess(Void unused) {
+                            Toast.makeText(EditarActivity.this, "Actualizado correctamente", Toast.LENGTH_SHORT).show();
+                            finish();
+                        }
+                    })
+                    .addOnFailureListener(new OnFailureListener() {
+                        @Override
+                        public void onFailure(@NonNull Exception e) {
+                            Toast.makeText(EditarActivity.this, "Error al actualizar", Toast.LENGTH_SHORT).show();
+                        }
+                    });
 
-            // Pasamos los datos nuevos Y el ID al final
-            Object[] argumentos = {titulo, tarea, fecha, prioridad, idTarea};
-
-            try {
-                bd.execSQL(sql, argumentos);
-                // se informa que se actualizo correctamente
-                Toast.makeText(this, "Actualizado correctamente", Toast.LENGTH_SHORT).show();
-
-                finish();
-            } catch (Exception e) {
-                Toast.makeText(this, "Error al actualizar", Toast.LENGTH_SHORT).show();
-            } finally {
-                bd.close();
-            }
         } else {
             Toast.makeText(this, "No dejes el título vacío", Toast.LENGTH_SHORT).show();
         }
     }
 
     private void mostrarCalendario() {
-        // (Copia aquí el mismo código del calendario que usaste en AgregarActivity)
         Calendar cal = Calendar.getInstance();
         DatePickerDialog datePicker = new DatePickerDialog(this, (view, year, month, dayOfMonth) -> {
             String fechaSel = String.format("%d-%02d-%02d", year, (month + 1), dayOfMonth);

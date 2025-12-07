@@ -1,21 +1,27 @@
 package com.sebas.evaluacion_unidad2_implementacion_sql_lite;
 
-import android.content.Context;
 import android.content.Intent;
-import android.database.Cursor;
-import android.database.sqlite.SQLiteDatabase;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.ListView;
+import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
+
+// FIREBASE: Imports necesarios
+import com.google.android.gms.tasks.OnCompleteListener;
+import com.google.android.gms.tasks.Task;
+import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.firestore.QueryDocumentSnapshot;
+import com.google.firebase.firestore.QuerySnapshot;
 
 import java.util.ArrayList;
 
@@ -24,8 +30,12 @@ public class ListarActivity extends AppCompatActivity {
     Button btnAgregarTarea;
     ListView listaTareas;
     ArrayList<String> listaVisual;
-    ArrayList<Integer> listaIds;
 
+    // FIREBASE: El ID en Firebase es un String, no un Integer
+    ArrayList<String> listaIds;
+
+    // FIREBASE: Instancia de la BD
+    FirebaseFirestore db;
 
 
     @Override
@@ -39,7 +49,8 @@ public class ListarActivity extends AppCompatActivity {
             return insets;
         });
 
-        SQLiteDatabase bd = openOrCreateDatabase("bd_tasklist", Context.MODE_PRIVATE, null);
+        // FIREBASE: Inicializar
+        db = FirebaseFirestore.getInstance();
 
         btnAgregarTarea = findViewById(R.id.btnAgregarTarea);
         listaTareas = findViewById(R.id.listaTareas);
@@ -47,7 +58,7 @@ public class ListarActivity extends AppCompatActivity {
         listaTareas.setOnItemClickListener(new AdapterView.OnItemClickListener() {
             @Override
             public void onItemClick(AdapterView<?> parent, View view, int position, long id) {
-                int idSeleccionado = listaIds.get(position);
+                String idSeleccionado = listaIds.get(position);
 
                 Intent intent = new Intent(ListarActivity.this, VerActivity.class);
                 intent.putExtra("id_tarea", idSeleccionado);
@@ -69,36 +80,48 @@ public class ListarActivity extends AppCompatActivity {
 
     private void cargarLista() {
         listaVisual = new ArrayList<>();
-        listaIds = new ArrayList<>();
+        listaIds = new ArrayList<>(); // Ahora es ArrayList<String>
 
-        try{
-            SQLiteDatabase bd = openOrCreateDatabase("bd_tasklist", Context.MODE_PRIVATE, null);
+        // FIREBASE: Petición a la colección "tasklist"
+        db.collection("tasklist")
+                .get()
+                .addOnCompleteListener(new OnCompleteListener<QuerySnapshot>() {
+                    @Override
+                    public void onComplete(@NonNull Task<QuerySnapshot> task) {
+                        if (task.isSuccessful()) {
+                            // Si la conexión fue exitosa, recorremos los documentos
+                            for (QueryDocumentSnapshot document : task.getResult()) {
 
-            Cursor cursor = bd.rawQuery("SELECT * FROM tasklist", null);
-            if (cursor.moveToFirst()) {
-                do {
-                    int id = cursor.getInt(cursor.getColumnIndexOrThrow("id"));
-                    String titulo = cursor.getString(cursor.getColumnIndexOrThrow("titulo"));
-                    String fecha = cursor.getString(cursor.getColumnIndexOrThrow("fecha"));
-                    String prioridad = cursor.getString(cursor.getColumnIndexOrThrow("prioridad"));
+                                // 1. Obtener el ID del documento (String)
+                                String id = document.getId();
 
-                    listaIds.add(id);
+                                // 2. Obtener los datos del mapa
+                                // Usamos getString porque guardamos todo como texto en AgregarActivity
+                                String titulo = document.getString("titulo");
+                                String fecha = document.getString("fecha");
+                                String prioridad = document.getString("prioridad");
 
-                    String info = "Titulo: " +titulo + "\n" + "Fecha: "+ fecha + "\n" + "Prioridad: " + prioridad;
-                    listaVisual.add(info);
-                } while (cursor.moveToNext());
-            }
-            cursor.close();
-            bd.close();
+                                // 3. Llenar las listas
+                                listaIds.add(id);
 
-            ArrayAdapter<String> adapter = new ArrayAdapter<>(
-                    this,
-                    android.R.layout.simple_list_item_1,
-                    listaVisual
-            );
-            listaTareas.setAdapter(adapter);
-        } catch (Exception e){
-            e.printStackTrace();
-        }
+                                String info = "Titulo: " + titulo + "\n" + "Fecha: "+ fecha + "\n" + "Prioridad: " + prioridad;
+                                listaVisual.add(info);
+                            }
+
+                            // 4. Crear y asignar el adaptador AQUÍ (dentro del listener)
+                            // Porque esto ocurre "después" de que internet responda
+                            ArrayAdapter<String> adapter = new ArrayAdapter<>(
+                                    ListarActivity.this,
+                                    android.R.layout.simple_list_item_1,
+                                    listaVisual
+                            );
+                            listaTareas.setAdapter(adapter);
+
+                        } else {
+                            // Si falla la conexión
+                            Toast.makeText(ListarActivity.this, "Error al cargar datos", Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                });
     }
 }

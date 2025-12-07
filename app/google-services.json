@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "62569392220",
+    "project_id": "clasefirebase-59b6f",
+    "storage_bucket": "clasefirebase-59b6f.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:62569392220:android:e5a4754fe2ec0eb88a9e99",
+        "android_client_info": {
+          "package_name": "com.sebas.clasefirebase"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCQRbWhLDNH1SKuMJp_EI8M1_UIV8PHEJg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:62569392220:android:11355125cc04b41e8a9e99",
+        "android_client_info": {
+          "package_name": "com.sebas.evaluacion_unidad2_implementacion_sql_lite"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCQRbWhLDNH1SKuMJp_EI8M1_UIV8PHEJg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

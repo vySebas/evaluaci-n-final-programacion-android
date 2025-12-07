@@ -1,25 +1,32 @@
 package com.sebas.evaluacion_unidad2_implementacion_sql_lite;
 
-import java.util.Calendar;
-
+import android.app.DatePickerDialog;
 import android.content.Context;
-import android.content.Intent;
 import android.database.sqlite.SQLiteDatabase;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
-import android.app.DatePickerDialog;
 import android.widget.DatePicker;
 import android.widget.EditText;
 import android.widget.Spinner;
 import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
+
+import com.google.android.gms.tasks.OnFailureListener;
+import com.google.android.gms.tasks.OnSuccessListener;
+import com.google.firebase.firestore.DocumentReference;
+import com.google.firebase.firestore.FirebaseFirestore;
+
+import java.util.Calendar;
+import java.util.HashMap;
+import java.util.Map;
 
 public class AgregarActivity extends AppCompatActivity {
 
@@ -30,7 +37,7 @@ public class AgregarActivity extends AppCompatActivity {
     Spinner spinnerPrioridad;
     Button btnAgregar, btnVolver;
 
-
+    FirebaseFirestore db;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -42,6 +49,9 @@ public class AgregarActivity extends AppCompatActivity {
             v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom);
             return insets;
         });
+
+        db = FirebaseFirestore.getInstance();
+
         // Guardando los objetos UI en sus variables
         btnVolver = findViewById(R.id.btnVolver);
         txtTitulo = findViewById(R.id.txtTitulo);
@@ -115,40 +125,43 @@ public class AgregarActivity extends AppCompatActivity {
     // Metodo para insertar en la BD
     private void registrarTarea() {
         String titulo = txtTitulo.getText().toString();
-        // OJO: En tu tabla la columna se llama 'tarea', aquí tomamos el valor del campo descripción
         String tarea = txtDescripcion.getText().toString();
         String fecha = inputFecha.getText().toString();
         String prioridad = spinnerPrioridad.getSelectedItem().toString();
 
         if (!titulo.isEmpty() && !fecha.isEmpty()) {
-            try {
-                // 1. Abrimos la BD igual que en tu MainActivity
-                SQLiteDatabase bd = openOrCreateDatabase("bd_tasklist", Context.MODE_PRIVATE, null);
 
-                // 2. Creamos la sentencia SQL
-                // Nota: Cambié el campo 'descripcion' por 'tarea' para coincidir con tu CREATE TABLE
-                String sql = "INSERT INTO tasklist (titulo, tarea, fecha, prioridad) VALUES (?, ?, ?, ?)";
+            // 1. Crear un Mapa de datos (Equivalente a preparar los valores del INSERT)
+            // Las claves ("titulo", "tarea"...) serán los nombres de los campos en Firestore
+            Map<String, Object> nuevaTarea = new HashMap<>();
+            nuevaTarea.put("titulo", titulo);
+            nuevaTarea.put("tarea", tarea);
+            nuevaTarea.put("fecha", fecha);
+            nuevaTarea.put("prioridad", prioridad);
+            // Puedes añadir un campo timestamp si quieres ordenar por fecha de creación real
+            // nuevaTarea.put("creado_en", System.currentTimeMillis());
 
-                // 2. Creamos un arreglo de Objetos con los datos en EL MISMO ORDEN que los ?
-                Object[] argumentos = {titulo, tarea, fecha, prioridad};
+            // 2. Enviar a la colección "tasklist"
+            db.collection("tasklist")
+                    .add(nuevaTarea)
+                    .addOnSuccessListener(new OnSuccessListener<DocumentReference>() {
+                        @Override
+                        public void onSuccess(DocumentReference documentReference) {
+                            // SI TODO SALE BIEN:
+                            Toast.makeText(AgregarActivity.this, "Tarea guardada en Nube (ID: " + documentReference.getId() + ")", Toast.LENGTH_SHORT).show();
 
-                // 3. Ejecutamos
-                bd.execSQL(sql, argumentos);
+                            // Limpiamos y cerramos solo cuando se confirma el éxito
+                            finish();
+                        }
+                    })
+                    .addOnFailureListener(new OnFailureListener() {
+                        @Override
+                        public void onFailure(@NonNull Exception e) {
+                            // SI ALGO FALLA (Ej. Sin internet y sin persistencia):
+                            Toast.makeText(AgregarActivity.this, "Error al guardar: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+                        }
+                    });
 
-                // 4. Cerramos conexión y avisamos
-                bd.close();
-                Toast.makeText(this, "Tarea guardada exitosamente", Toast.LENGTH_SHORT).show();
-
-                // Limpiar campos
-                txtTitulo.setText("");
-                txtDescripcion.setText("");
-                inputFecha.setText("");
-                spinnerPrioridad.setSelection(0);
-
-                finish();
-            } catch (Exception e) {
-                Toast.makeText(this, "Error al guardar: " + e.getMessage(), Toast.LENGTH_SHORT).show();
-            }
         } else {
             Toast.makeText(this, "Debes completar todos los campos", Toast.LENGTH_SHORT).show();
         }

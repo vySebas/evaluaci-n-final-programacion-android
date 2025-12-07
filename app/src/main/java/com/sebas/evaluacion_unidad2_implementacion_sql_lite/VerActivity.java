@@ -1,10 +1,7 @@
 package com.sebas.evaluacion_unidad2_implementacion_sql_lite;
 
-import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
-import android.database.Cursor;
-import android.database.sqlite.SQLiteDatabase;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.Button;
@@ -12,22 +9,30 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
+import androidx.annotation.NonNull; // Importante
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
+// FIREBASE: Imports
+import com.google.android.gms.tasks.OnFailureListener;
+import com.google.android.gms.tasks.OnSuccessListener;
+import com.google.firebase.firestore.DocumentSnapshot;
+import com.google.firebase.firestore.FirebaseFirestore;
+
 public class VerActivity extends AppCompatActivity {
 
     TextView txtTitulo, txtDescripcion, txtFecha, txtPrioridad;
     Button btnEditar, btnEliminar, btnVolver;
-    int idTarea;
 
+    // FIREBASE: El ID es String
+    String idTarea;
+    FirebaseFirestore db;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         setContentView(R.layout.activity_ver);
@@ -37,7 +42,9 @@ public class VerActivity extends AppCompatActivity {
             return insets;
         });
 
-        // Guardando los objetos UI en sus variables
+        // FIREBASE: Inicializar
+        db = FirebaseFirestore.getInstance();
+
         txtTitulo = findViewById(R.id.txtTitulo);
         txtDescripcion = findViewById(R.id.txtDescripcion);
         txtFecha = findViewById(R.id.txtFecha);
@@ -46,102 +53,94 @@ public class VerActivity extends AppCompatActivity {
         btnEliminar = findViewById(R.id.btnEliminar);
         btnVolver = findViewById(R.id.btnVolver);
 
+        // FIREBASE: Rescatar ID como String
+        idTarea = getIntent().getStringExtra("id_tarea");
 
-        // Rescatando idtarea de la Acitivity anterior
-        idTarea = getIntent().getIntExtra("id_tarea", 0);
+        // Validación de seguridad
+        if (idTarea == null || idTarea.isEmpty()) {
+            Toast.makeText(this, "Error: ID no encontrado", Toast.LENGTH_SHORT).show();
+            finish();
+            return; // Detenemos la ejecución
+        }
 
         cargarDatos(idTarea);
 
-        btnVolver.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                finish();
-            }
-        });
+        btnVolver.setOnClickListener(view -> finish());
 
-        btnEliminar.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                mostrarDialogoConfirmacion();
-            }
-        });
+        btnEliminar.setOnClickListener(view -> mostrarDialogoConfirmacion());
 
-        btnEditar.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                // Redirigir a EditarActivity enviando el mismo ID
-                Intent intent = new Intent(VerActivity.this, EditarActivity.class);
-                intent.putExtra("ID_TAREA", idTarea);
-                startActivity(intent);
-            }
+        btnEditar.setOnClickListener(view -> {
+            Intent intent = new Intent(VerActivity.this, EditarActivity.class);
+            // FIREBASE: Enviamos el ID como String usando la clave correcta (minúsculas)
+            intent.putExtra("id_tarea", idTarea);
+            startActivity(intent);
         });
     }
-    // fin oncreate
 
     @Override
     protected void onResume() {
         super.onResume();
-        cargarDatos(idTarea);
-    }
-
-
-    private void cargarDatos(int idTarea) {
-        SQLiteDatabase bd = openOrCreateDatabase("bd_tasklist", Context.MODE_PRIVATE, null);
-
-        Cursor cursor = bd.rawQuery("SELECT * FROM tasklist WHERE id = ?", new String[]{String.valueOf(idTarea)});
-
-        if (cursor.moveToFirst()) {
-            txtTitulo.setText(cursor.getString(cursor.getColumnIndexOrThrow("titulo")));
-            if (!cursor.getString(cursor.getColumnIndexOrThrow("tarea")).isEmpty()){
-                txtDescripcion.setText(cursor.getString(cursor.getColumnIndexOrThrow("tarea")));
-            }
-            else {
-                txtDescripcion.setText("No hay descripción");
-            }
-            txtFecha.setText(cursor.getString(cursor.getColumnIndexOrThrow("fecha")));
-            txtPrioridad.setText(cursor.getString(cursor.getColumnIndexOrThrow("prioridad")));
-        } else {
-            Toast.makeText(this, "Error al cargar la tarea", Toast.LENGTH_SHORT).show();
+        // Recargamos los datos por si volvimos de EditarActivity
+        if (idTarea != null) {
+            cargarDatos(idTarea);
         }
-        cursor.close();
-        bd.close();
     }
 
+    // FIREBASE: Cargar datos (SELECT * FROM... WHERE ID...)
+    private void cargarDatos(String id) {
+        db.collection("tasklist").document(id).get()
+                .addOnSuccessListener(new OnSuccessListener<DocumentSnapshot>() {
+                    @Override
+                    public void onSuccess(DocumentSnapshot documentSnapshot) {
+                        if (documentSnapshot.exists()) {
+                            // Asignamos los datos a los TextViews
+                            txtTitulo.setText(documentSnapshot.getString("titulo"));
+                            txtFecha.setText(documentSnapshot.getString("fecha"));
+                            txtPrioridad.setText(documentSnapshot.getString("prioridad"));
+
+                            // Manejo seguro de la descripción (puede venir nula)
+                            String tareaDesc = documentSnapshot.getString("tarea");
+                            if (tareaDesc != null && !tareaDesc.isEmpty()) {
+                                txtDescripcion.setText(tareaDesc);
+                            } else {
+                                txtDescripcion.setText("No hay descripción");
+                            }
+                        } else {
+                            Toast.makeText(VerActivity.this, "La tarea ya no existe", Toast.LENGTH_SHORT).show();
+                            finish(); // Cerramos si se borró desde otro lado
+                        }
+                    }
+                })
+                .addOnFailureListener(e ->
+                        Toast.makeText(VerActivity.this, "Error al cargar: " + e.getMessage(), Toast.LENGTH_SHORT).show()
+                );
+    }
+
+    // FIREBASE: Eliminar (DELETE FROM...)
     private void eliminarTarea() {
-        SQLiteDatabase bd = openOrCreateDatabase("bd_tasklist", Context.MODE_PRIVATE, null);
-
-        try {
-            String sql = "DELETE FROM tasklist WHERE id = ?";
-            bd.execSQL(sql, new Object[]{idTarea});
-
-            Toast.makeText(this, "Tarea eliminada correctamente", Toast.LENGTH_SHORT).show();
-            bd.close();
-
-            finish();
-
-        } catch (Exception e) {
-            Toast.makeText(this, "Error al eliminar", Toast.LENGTH_SHORT).show();
-        }
+        db.collection("tasklist").document(idTarea)
+                .delete()
+                .addOnSuccessListener(new OnSuccessListener<Void>() {
+                    @Override
+                    public void onSuccess(Void unused) {
+                        Toast.makeText(VerActivity.this, "Tarea eliminada correctamente", Toast.LENGTH_SHORT).show();
+                        finish(); // Cerramos la actividad al terminar
+                    }
+                })
+                .addOnFailureListener(new OnFailureListener() {
+                    @Override
+                    public void onFailure(@NonNull Exception e) {
+                        Toast.makeText(VerActivity.this, "Error al eliminar: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+                    }
+                });
     }
 
     private void mostrarDialogoConfirmacion(){
         new AlertDialog.Builder(this)
                 .setTitle("Eliminar Tarea")
                 .setMessage("¿Estás seguro de que deseas eliminar esta tarea?")
-                .setPositiveButton("Sí, eliminar", new DialogInterface.OnClickListener()  {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        eliminarTarea();
-                    }
-                })
-                .setNegativeButton("No", new DialogInterface.OnClickListener(){
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        dialog.dismiss();
-                    }
-                })
+                .setPositiveButton("Sí, eliminar", (dialog, which) -> eliminarTarea())
+                .setNegativeButton("No", (dialog, which) -> dialog.dismiss())
                 .show();
-
     }
-
 }
